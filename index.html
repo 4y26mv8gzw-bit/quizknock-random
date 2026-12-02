@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QuizKnock ランダム動画</title>
+  <style>
+    :root { color-scheme: light; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif; margin: 0; padding: 28px 18px; background: #f5f7fb; color: #20242a; }
+    main { max-width: 620px; margin: 0 auto; background: white; padding: 24px; border-radius: 20px; box-shadow: 0 8px 30px #18243a12; }
+    h1 { font-size: 1.55rem; margin: 0 0 8px; }
+    p { line-height: 1.6; color: #5c6572; }
+    button, a.action { display: inline-block; border: 0; border-radius: 12px; padding: 13px 18px; font-size: 1rem; font-weight: 700; text-decoration: none; cursor: pointer; margin: 6px 6px 6px 0; }
+    button { background: #2563eb; color: white; }
+    a.action { background: #e8eefc; color: #1746a2; }
+    #card { margin-top: 20px; }
+    #thumb { width: 100%; border-radius: 14px; display: none; }
+    #title { font-weight: 700; font-size: 1.1rem; margin: 12px 0 6px; color: #20242a; }
+    #status { min-height: 1.5em; }
+    .small { font-size: .85rem; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>QuizKnock ランダム動画</h1>
+  <p>ボタンを押すと、QuizKnockメインチャンネルの動画からランダムに1本選びます。</p>
+  <button id="pick">ランダムで選ぶ！</button>
+  <div id="status" role="status">動画リストを読み込んでいます…</div>
+  <section id="card" hidden>
+    <a id="videoLink" target="_blank" rel="noopener noreferrer">
+      <img id="thumb" alt="動画サムネイル">
+    </a>
+    <div id="title"></div>
+    <p id="date" class="small"></p>
+    <a class="action" id="watch" target="_blank" rel="noopener noreferrer">YouTubeで見る</a>
+    <a class="action" id="share" target="_blank" rel="noopener noreferrer">Xでシェア</a>
+  </section>
+  <p class="small">動画リストはGitHub Actionsで定期更新されます。</p>
+</main>
+<script>
+(() => {
+  const status = document.getElementById('status');
+  const card = document.getElementById('card');
+  const pickButton = document.getElementById('pick');
+  let videos = [];
+  let previousId = '';
+
+  function chooseVideo() {
+    if (!videos.length) return;
+    let pool = videos;
+    if (videos.length > 1) {
+      pool = videos.filter(v => v.id !== previousId);
+      if (!pool.length) pool = videos;
+    }
+    const video = pool[Math.floor(Math.random() * pool.length)];
+    previousId = video.id;
+    try { localStorage.setItem('qk_random_previous', previousId); } catch (_) {}
+    const url = `https://www.youtube.com/watch?v=${encodeURIComponent(video.id)}`;
+    document.getElementById('thumb').src = video.thumbnail || `https://i.ytimg.com/vi/${video.id}/hqdefault.jpg`;
+    document.getElementById('thumb').style.display = 'block';
+    document.getElementById('title').textContent = video.title || 'QuizKnockの動画';
+    document.getElementById('date').textContent = video.date ? `公開日：${video.date}` : '';
+    document.getElementById('videoLink').href = url;
+    document.getElementById('watch').href = url;
+    document.getElementById('share').href = `https://twitter.com/intent/tweet?text=${encodeURIComponent('QuizKnockのランダム動画！')}&url=${encodeURIComponent(location.href)}`;
+    card.hidden = false;
+    status.textContent = `${videos.length.toLocaleString('ja-JP')}本の動画から選びました！`;
+  }
+
+  pickButton.addEventListener('click', chooseVideo);
+  fetch('./videos.json', { cache: 'no-store' })
+    .then(r => { if (!r.ok) throw new Error('動画リストを取得できません'); return r.json(); })
+    .then(data => {
+      videos = Array.isArray(data.videos) ? data.videos : [];
+      try { previousId = localStorage.getItem('qk_random_previous') || ''; } catch (_) {}
+      if (!videos.length) throw new Error('動画がまだ登録されていません');
+      status.textContent = `${videos.length.toLocaleString('ja-JP')}本の動画を読み込みました！`;
+      chooseVideo();
+    })
+    .catch(err => { status.textContent = `${err.message}。少し時間をおいて再読み込みしてください。`; });
+})();
+</script>
+</body>
+</html>

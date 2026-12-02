@@ -12,32 +12,53 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch QuizKnock videos
-        env:
-          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+      - name: Fetch QuizKnock videos without API key
         run: |
           node -e '
           const fs = require("fs");
-          const key = process.env.YOUTUBE_API_KEY;
-          if (!key) throw new Error("YOUTUBE_API_KEY が設定されていません");
           (async () => {
-            const chRes = await fetch(`https://www.googleapis.com/youtube/v3/channels?part=contentDetails&forHandle=@QuizKnock&key=${key}`);
-            const chData = await chRes.json();
-            const playlistId = chData.items?.[0]?.contentDetails?.relatedPlaylists?.uploads;
-            if (!playlistId) throw new Error("チャンネル情報を取得できません: " + JSON.stringify(chData));
-            let videos = [], pageToken = "";
-            do {
-              const url = `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=50&playlistId=${playlistId}&key=${key}${pageToken ? `&pageToken=${pageToken}` : ""}`;
-              const res = await fetch(url);
-              const data = await res.json();
-              if (data.error) throw new Error(data.error.message);
-              for (const item of data.items || []) {
-                const s = item.snippet;
-                const id = s?.resourceId?.videoId;
-                if (id) videos.push({ id, title: s.title, date: (s.publishedAt || "").slice(0, 10), thumbnail: s.thumbnails?.high?.url || s.thumbnails?.default?.url || "" });
+            const res = await fetch("https://www.youtube.com/@QuizKnock/videos", {
+              headers: {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+                "Accept-Language": "ja,en-US;q=0.9,en;q=0.8"
               }
-              pageToken = data.nextPageToken || "";
-            } while (pageToken);
+            });
+            if (!res.ok) throw new Error("Failed to fetch channel page: " + res.status);
+            const html = await res.text();
+
+            let existing = [];
+            if (fs.existsSync("videos.json")) {
+              try {
+                const parsed = JSON.parse(fs.readFileSync("videos.json", "utf8"));
+                if (Array.isArray(parsed.videos)) {
+                  existing = parsed.videos.filter(v => v && v.id && v.title !== "テスト動画");
+                }
+              } catch (_) {}
+            }
+
+            const map = new Map(existing.map(v => [v.id, v]));
+            const rendererRegex = /"videoRenderer":\{"videoId":"([a-zA-Z0-9_-]{11})".*?"title":\{"runs":\[\{"text":"((?:\\.|[^"\\])*)"\}/g;
+            let match;
+            while ((match = rendererRegex.exec(html)) !== null) {
+              const id = match[1];
+              let title = match[2];
+              try {
+                title = JSON.parse(`"${title}"`);
+              } catch (_) {}
+              if (!map.has(id)) {
+                map.set(id, {
+                  id,
+                  title,
+                  date: "",
+                  thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`
+                });
+              }
+            }
+
+            const videos = Array.from(map.values());
+            if (videos.length === 0) {
+              throw new Error("動画データを抽出できませんでした（YouTube側のページ構造が変わった可能性があります）");
+            }
             fs.writeFileSync("videos.json", JSON.stringify({ updatedAt: new Date().toISOString(), videos }, null, 2));
             console.log("Saved", videos.length, "videos");
           })();

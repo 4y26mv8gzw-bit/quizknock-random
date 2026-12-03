@@ -16,15 +16,38 @@ jobs:
         run: |
           node -e '
           const fs = require("fs");
+
+          function decodeXml(str) {
+            return str
+              .replace(/&amp;/g, "&")
+              .replace(/&lt;/g, "<")
+              .replace(/&gt;/g, ">")
+              .replace(/&quot;/g, "\"")
+              .replace(/&#39;/g, "'");
+          }
+
           (async () => {
-            const res = await fetch("https://www.youtube.com/@QuizKnock/videos", {
-              headers: {
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-                "Accept-Language": "ja,en-US;q=0.9,en;q=0.8"
+            const headers = {
+              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+              "Accept-Language": "ja,en-US;q=0.9,en;q=0.8"
+            };
+
+            let channelId = "UCab-46h4i67m4_0_s_0_s_0";
+            const chRes = await fetch("https://www.youtube.com/@QuizKnock", { headers });
+            if (chRes.ok) {
+              const chHtml = await chRes.text();
+              const idMatch =
+                chHtml.match(/"channelId":"(UC[a-zA-Z0-9_-]+)"/) ||
+                chHtml.match(/externalId":"(UC[a-zA-Z0-9_-]+)"/) ||
+                chHtml.match(/channel_id=(UC[a-zA-Z0-9_-]+)/);
+              if (idMatch) {
+                channelId = idMatch[1];
               }
-            });
-            if (!res.ok) throw new Error("Failed to fetch channel page: " + res.status);
-            const html = await res.text();
+            }
+
+            const rssRes = await fetch(`https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}`, { headers });
+            if (!rssRes.ok) throw new Error("Failed to fetch RSS feed: " + rssRes.status);
+            const xml = await rssRes.text();
 
             let existing = [];
             if (fs.existsSync("videos.json")) {
@@ -37,28 +60,33 @@ jobs:
             }
 
             const map = new Map(existing.map(v => [v.id, v]));
-            const rendererRegex = /"videoRenderer":\{"videoId":"([a-zA-Z0-9_-]{11})".*?"title":\{"runs":\[\{"text":"((?:\\.|[^"\\])*)"\}/g;
-            let match;
-            while ((match = rendererRegex.exec(html)) !== null) {
-              const id = match[1];
-              let title = match[2];
-              try {
-                title = JSON.parse(`"${title}"`);
-              } catch (_) {}
-              if (!map.has(id)) {
-                map.set(id, {
-                  id,
-                  title,
-                  date: "",
-                  thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`
-                });
+            const entryRegex = /<entry>([\s\S]*?)<\/entry>/g;
+            let entryMatch;
+            while ((entryMatch = entryRegex.exec(xml)) !== null) {
+              const entry = entryMatch[1];
+              const vidMatch = entry.match(/<yt:videoId>([^<]+)<\/yt:videoId>/);
+              const titleMatch = entry.match(/<title>([\s\S]*?)<\/title>/);
+              const pubMatch = entry.match(/<published>([^<]+)<\/published>/);
+              if (vidMatch && titleMatch) {
+                const id = vidMatch[1].trim();
+                const title = decodeXml(titleMatch[1].trim());
+                const date = pubMatch ? pubMatch[1].slice(0, 10) : "";
+                if (!map.has(id)) {
+                  map.set(id, {
+                    id,
+                    title,
+                    date,
+                    thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`
+                  });
+                }
               }
             }
 
             const videos = Array.from(map.values());
             if (videos.length === 0) {
-              throw new Error("動画データを抽出できませんでした（YouTube側のページ構造が変わった可能性があります）");
+              throw new Error("RSSから動画データを抽出できませんでした");
             }
+
             fs.writeFileSync("videos.json", JSON.stringify({ updatedAt: new Date().toISOString(), videos }, null, 2));
             console.log("Saved", videos.length, "videos");
           })();

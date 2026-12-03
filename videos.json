@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-03T09:02:36.854Z",
+  "updatedAt": "2026-12-03T19:43:55.652Z",
   "videos": [
     {
       "id": "OUFgYRABRcg",
@@ -85,7 +85,7 @@
       "date": "2026-10-22",
       "thumbnail": "https://i.ytimg.com/vi/BQndL5Zj8Bo/hqdefault.jpg"
     },
-        {
+    {
       "id": "7W95Fsi_Hlc",
       "title": "今度はONICHA コーン茶をいただきました！【HIKAKINさんまたまたありがとう】",
       "date": "2026-10-19",
@@ -96,6 +96,12 @@
       "title": "【頭脳王・東大王・高校生クイズ】クイズ王伊沢拓司、YouTube始めました",
       "date": "2017-04-17",
       "thumbnail": "https://i.ytimg.com/vi/qQxuuXDSXr8/hqdefault.jpg"
+    },
+    {
+      "id": "lG_cpxO8OUg",
+      "title": "【部首ビンゴ】2位の座をかけた延長戦！【部首を全部見届けます】",
+      "date": "2026-12-03",
+      "thumbnail": "https://i.ytimg.com/vi/lG_cpxO8OUg/hqdefault.jpg"
     }
   ]
 }

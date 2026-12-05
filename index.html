@@ -64,7 +64,7 @@
     document.getElementById('watch').href = url;
     document.getElementById('share').href = `https://twitter.com/intent/tweet?text=${encodeURIComponent('QuizKnockのランダム動画！')}&url=${encodeURIComponent(location.href)}`;
     card.hidden = false;
-    status.textContent = `${videos.length.toLocaleString('ja-JP')}本の動画から選びました！`;
+    status.textContent = '';
   }
 
   pickButton.addEventListener('click', chooseVideo);
@@ -74,7 +74,7 @@
       videos = Array.isArray(data.videos) ? data.videos : [];
       try { previousId = localStorage.getItem('qk_random_previous') || ''; } catch (_) {}
       if (!videos.length) throw new Error('動画がまだ登録されていません');
-      status.textContent = `${videos.length.toLocaleString('ja-JP')}本の動画を読み込みました！`;
+      status.textContent = '';
       chooseVideo();
     })
     .catch(err => { status.textContent = `${err.message}。少し時間をおいて再読み込みしてください。`; });

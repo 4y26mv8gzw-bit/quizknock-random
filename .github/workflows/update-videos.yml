@@ -34,17 +34,12 @@ jobs:
               throw new Error("YOUTUBE_API_KEY secret is not set");
             }
 
-            // QuizKnock メインチャンネルのアップロード一覧プレイリストID
-            // ※ もし別のチャンネルIDを使う場合はここを書き換えてください
+            // QuizKnock メインチャンネルのアップロード済み動画プレイリスト
             const uploadsPlaylistId = "UUQ_MqAw18jFTlBB-f8BP7dw";
-            console.log("Fetching playlist:", uploadsPlaylistId);
-
             const fetchedVideos = [];
             let pageToken = "";
-            let pageCount = 0;
 
             do {
-              pageCount += 1;
               const url = new URL("https://www.googleapis.com/youtube/v3/playlistItems");
               url.searchParams.set("part", "snippet");
               url.searchParams.set("playlistId", uploadsPlaylistId);
@@ -61,8 +56,6 @@ jobs:
               }
 
               const data = JSON.parse(text);
-              console.log(`Page ${pageCount}: got ${ (data.items || []).length } items`);
-
               for (const item of data.items || []) {
                 const snippet = item.snippet || {};
                 const id = snippet.resourceId?.videoId;
@@ -82,21 +75,10 @@ jobs:
               pageToken = data.nextPageToken || "";
             } while (pageToken);
 
-            console.log("Total fetched from API:", fetchedVideos.length);
-
-            let existing = [];
-            if (fs.existsSync("videos.json")) {
-              try {
-                const parsed = JSON.parse(fs.readFileSync("videos.json", "utf8"));
-                if (Array.isArray(parsed.videos)) {
-                  existing = parsed.videos.filter(v => v && v.id && v.title !== "テスト動画");
-                }
-              } catch (_) {}
-            }
-
-            const map = new Map(existing.map(v => [v.id, v]));
+            // メインチャンネルの取得結果で重複排除・日付降順ソート
+            const map = new Map();
             for (const v of fetchedVideos) {
-              map.set(v.id, { ...map.get(v.id), ...v });
+              map.set(v.id, v);
             }
 
             const videos = Array.from(map.values()).sort((a, b) =>
@@ -111,7 +93,7 @@ jobs:
               "videos.json",
               JSON.stringify({ updatedAt: new Date().toISOString(), videos }, null, 2)
             );
-            console.log("Saved", videos.length, "videos");
+            console.log("Saved", videos.length, "main channel videos");
           })().catch((err) => {
             console.error(err);
             process.exit(1);

@@ -12,12 +12,14 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch QuizKnock videos without API key
+      - name: Fetch all QuizKnock main channel videos
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
         run: |
           node << 'EOF'
           const fs = require("fs");
 
-          function decodeXml(str) {
+          function decodeHtml(str) {
             return str
               .replace(/&amp;/g, "&")
               .replace(/&lt;/g, "<")
@@ -27,11 +29,17 @@ jobs:
           }
 
           (async () => {
+            const apiKey = process.env.YOUTUBE_API_KEY;
+            if (!apiKey) {
+              throw new Error("YOUTUBE_API_KEY secret is not set");
+            }
+
             const headers = {
               "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
               "Accept-Language": "ja,en-US;q=0.9,en;q=0.8"
             };
 
+            // 1. @QuizKnock のチャンネルIDを取得（取れなければフォールバックIDを使用）
             let channelId = "UCab-46h4i67m4_0_s_0_s_0";
             const chRes = await fetch("https://www.youtube.com/@QuizKnock", { headers });
             if (chRes.ok) {
@@ -45,10 +53,48 @@ jobs:
               }
             }
 
-            const rssRes = await fetch(`https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}`, { headers });
-            if (!rssRes.ok) throw new Error("Failed to fetch RSS feed: " + rssRes.status);
-            const xml = await rssRes.text();
+            // 2. アップロード済み動画プレイリストID（UC... -> UU...）で全件取得
+            const uploadsPlaylistId = "UU" + channelId.slice(2);
+            const fetchedVideos = [];
+            let pageToken = "";
 
+            do {
+              const url = new URL("https://www.googleapis.com/youtube/v3/playlistItems");
+              url.searchParams.set("part", "snippet");
+              url.searchParams.set("playlistId", uploadsPlaylistId);
+              url.searchParams.set("maxResults", "50");
+              url.searchParams.set("key", apiKey);
+              if (pageToken) {
+                url.searchParams.set("pageToken", pageToken);
+              }
+
+              const res = await fetch(url.toString());
+              if (!res.ok) {
+                const errText = await res.text();
+                throw new Error(`YouTube API error (${res.status}): ${errText}`);
+              }
+
+              const data = await res.json();
+              for (const item of data.items || []) {
+                const snippet = item.snippet || {};
+                const id = snippet.resourceId?.videoId;
+                const rawTitle = snippet.title || "";
+                if (!id || rawTitle === "Deleted video" || rawTitle === "Private video") {
+                  continue;
+                }
+                const publishedAt = snippet.publishedAt || "";
+                fetchedVideos.push({
+                  id,
+                  title: decodeHtml(rawTitle.trim()),
+                  date: publishedAt ? publishedAt.slice(0, 10) : "",
+                  thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`
+                });
+              }
+
+              pageToken = data.nextPageToken || "";
+            } while (pageToken);
+
+            // 3. 既存の videos.json と重複排除しつつ合体（既存データも保持）
             let existing = [];
             if (fs.existsSync("videos.json")) {
               try {
@@ -60,34 +106,22 @@ jobs:
             }
 
             const map = new Map(existing.map(v => [v.id, v]));
-            const entryRegex = /<entry>([\s\S]*?)<\/entry>/g;
-            let entryMatch;
-            while ((entryMatch = entryRegex.exec(xml)) !== null) {
-              const entry = entryMatch[1];
-              const vidMatch = entry.match(/<yt:videoId>([^<]+)<\/yt:videoId>/);
-              const titleMatch = entry.match(/<title>([\s\S]*?)<\/title>/);
-              const pubMatch = entry.match(/<published>([^<]+)<\/published>/);
-              if (vidMatch && titleMatch) {
-                const id = vidMatch[1].trim();
-                const title = decodeXml(titleMatch[1].trim());
-                const date = pubMatch ? pubMatch[1].slice(0, 10) : "";
-                if (!map.has(id)) {
-                  map.set(id, {
-                    id,
-                    title,
-                    date,
-                    thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`
-                  });
-                }
-              }
+            for (const v of fetchedVideos) {
+              map.set(v.id, { ...map.get(v.id), ...v });
             }
 
-            const videos = Array.from(map.values());
+            const videos = Array.from(map.values()).sort((a, b) =>
+              (b.date || "").localeCompare(a.date || "")
+            );
+
             if (videos.length === 0) {
-              throw new Error("RSSから動画データを抽出できませんでした");
+              throw new Error("動画データを抽出できませんでした");
             }
 
-            fs.writeFileSync("videos.json", JSON.stringify({ updatedAt: new Date().toISOString(), videos }, null, 2));
+            fs.writeFileSync(
+              "videos.json",
+              JSON.stringify({ updatedAt: new Date().toISOString(), videos }, null, 2)
+            );
             console.log("Saved", videos.length, "videos");
           })().catch((err) => {
             console.error(err);

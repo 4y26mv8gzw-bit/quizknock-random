@@ -1,108 +1,17 @@
-name: Update QuizKnock videos
-
-on:
-  schedule:
-    - cron: '0 18 * * *'
-  workflow_dispatch:
-
-jobs:
-  update:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - name: Fetch all QuizKnock main channel videos
-        env:
-          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
-        run: |
-          node << 'EOF'
-          const fs = require("fs");
-
-          function decodeHtml(str) {
-            return str
-              .replace(/&amp;/g, "&")
-              .replace(/&lt;/g, "<")
-              .replace(/&gt;/g, ">")
-              .replace(/&quot;/g, '"')
-              .replace(/&#39;/g, "'");
-          }
-
-          (async () => {
-            const apiKey = process.env.YOUTUBE_API_KEY;
-            if (!apiKey) {
-              throw new Error("YOUTUBE_API_KEY secret is not set");
-            }
-
-            // QuizKnock メインチャンネルのアップロード済み動画プレイリスト
-            const uploadsPlaylistId = "UUQ_MqAw18jFTlBB-f8BP7dw";
-            const fetchedVideos = [];
-            let pageToken = "";
-
-            do {
-              const url = new URL("https://www.googleapis.com/youtube/v3/playlistItems");
-              url.searchParams.set("part", "snippet");
-              url.searchParams.set("playlistId", uploadsPlaylistId);
-              url.searchParams.set("maxResults", "50");
-              url.searchParams.set("key", apiKey);
-              if (pageToken) {
-                url.searchParams.set("pageToken", pageToken);
-              }
-
-              const res = await fetch(url.toString());
-              const text = await res.text();
-              if (!res.ok) {
-                throw new Error(`YouTube API error (${res.status}): ${text}`);
-              }
-
-              const data = JSON.parse(text);
-              for (const item of data.items || []) {
-                const snippet = item.snippet || {};
-                const id = snippet.resourceId?.videoId;
-                const rawTitle = snippet.title || "";
-                if (!id || rawTitle === "Deleted video" || rawTitle === "Private video") {
-                  continue;
-                }
-                const publishedAt = snippet.publishedAt || "";
-                fetchedVideos.push({
-                  id,
-                  title: decodeHtml(rawTitle.trim()),
-                  date: publishedAt ? publishedAt.slice(0, 10) : "",
-                  thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`
-                });
-              }
-
-              pageToken = data.nextPageToken || "";
-            } while (pageToken);
-
-            // メインチャンネルの取得結果で重複排除・日付降順ソート
-            const map = new Map();
-            for (const v of fetchedVideos) {
-              map.set(v.id, v);
-            }
-
-            const videos = Array.from(map.values()).sort((a, b) =>
-              (b.date || "").localeCompare(a.date || "")
-            );
-
-            if (videos.length === 0) {
-              throw new Error("動画データを抽出できませんでした");
-            }
-
-            fs.writeFileSync(
-              "videos.json",
-              JSON.stringify({ updatedAt: new Date().toISOString(), videos }, null, 2)
-            );
-            console.log("Saved", videos.length, "main channel videos");
-          })().catch((err) => {
-            console.error(err);
-            process.exit(1);
-          });
-          EOF
-      - name: Commit videos.json
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add videos.json
-          git diff --staged --quiet || git commit -m "Update videos.json"
-          git push
+{
+  "updatedAt": "2026-12-05T09:29:00.000Z",
+  "videos": [
+    {
+      "id": "OUFgYRABRcg",
+      "title": "【輪切り文字】山本が生成した文字を読もう！  他【おまけパート】",
+      "date": "2026-11-29",
+      "thumbnail": "https://i.ytimg.com/vi/OUFgYRABRcg/hqdefault.jpg"
+    },
+    {
+      "id": "qQxuuXDSXr8",
+      "title": "【頭脳王・東大王・高校生クイズ】クイズ王伊沢拓司、YouTube始めました",
+      "date": "2017-04-17",
+      "thumbnail": "https://i.ytimg.com/vi/qQxuuXDSXr8/hqdefault.jpg"
+    }
+  ]
+}
